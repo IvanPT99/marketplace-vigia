@@ -275,6 +275,11 @@ class Database:
              it.description, it.posted_at, watch_name, time.time()),
         )
 
+    def set_thumb_everywhere(self, listing_id: str, path: str) -> None:
+        """Mismo anuncio puede estar en varias vigilancias y en favoritos."""
+        self._exec("UPDATE listings SET thumb_path=? WHERE listing_id=?", (path, listing_id))
+        self._exec("UPDATE favorites SET thumb_path=? WHERE listing_id=?", (path, listing_id))
+
     def set_favorite_thumb(self, listing_id: str, path: str) -> None:
         self._exec("UPDATE favorites SET thumb_path=? WHERE listing_id=?", (path, listing_id))
 

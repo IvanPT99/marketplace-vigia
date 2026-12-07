@@ -20,7 +20,7 @@ from .. import notifier, paths
 from ..db import Database, StoredListing
 from ..scheduler import Scheduler
 from . import theme
-from .common import Task, app_icon, fmt_ago, fmt_hours, fmt_until, fmt_when
+from .common import Task, ThumbFetcher, app_icon, fmt_ago, fmt_hours, fmt_until, fmt_when
 from .dialogs import SettingsDialog, WatchDialog
 from .widgets import LISTING_ROLE, WATCH_ROLE, ElidedLabel, FlowLayout, ListingGrid, WatchDelegate
 
@@ -571,35 +571,24 @@ class MainWindow(QMainWindow):
         missing = [it for it in items if not it.thumb_path and it.photo_url and it.listing_id not in self._fetching]
         if not missing:
             return
-        missing = missing[:60]
         self._fetching.update(it.listing_id for it in missing)
+        fetcher = ThumbFetcher([(it.listing_id, it.photo_url) for it in missing], notifier.download_thumb, self)
+        fetcher.got.connect(self._on_thumb)
+        fetcher.finished.connect(lambda: self._tasks.remove(fetcher))
+        self._tasks.append(fetcher)
+        fetcher.start()
 
-        def work():
-            return [(it, notifier.download_thumb(it.photo_url, it.listing_id)) for it in missing]
-
-        task = Task(work, self)
-
-        def done(results, _err):
-            got = {}
-            for it, path in results or []:
-                self._fetching.discard(it.listing_id)
-                if not path:
-                    continue
-                got[it.listing_id] = path
-                if it.watch_id:
-                    self.db.set_thumb(it.watch_id, it.listing_id, path)
-                if it.favorite:
-                    self.db.set_favorite_thumb(it.listing_id, path)
-            for row in range(self.model.rowCount()):  # el modelo puede haberse recargado mientras tanto
-                cur = self.model.item(row).data(LISTING_ROLE)
-                if cur and cur.listing_id in got:
-                    cur.thumb_path = got[cur.listing_id]
-            self.grid.viewport().update()
-            self._tasks.remove(task)
-
-        task.done.connect(done)
-        self._tasks.append(task)
-        task.start()
+    def _on_thumb(self, listing_id: str, path: str) -> None:
+        self._fetching.discard(listing_id)
+        if not path:
+            return
+        self.db.set_thumb_everywhere(listing_id, path)
+        # El modelo puede haberse recargado mientras tanto: se busca la ficha por id.
+        for row in range(self.model.rowCount()):
+            cur = self.model.item(row).data(LISTING_ROLE)
+            if cur and cur.listing_id == listing_id:
+                cur.thumb_path = path
+                self.grid.update(self.model.index(row, 0))
 
     def _mark_seen(self, wid: int) -> None:
         if self._selected != wid or not self.isVisible():

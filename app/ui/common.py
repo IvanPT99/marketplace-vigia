@@ -44,6 +44,28 @@ class _FormWatcher(QObject):
         return False
 
 
+class ThumbFetcher(QThread):
+    """Descarga varias miniaturas a la vez y avisa de cada una en cuanto llega."""
+    got = Signal(str, str)  # (listing_id, ruta)
+
+    def __init__(self, jobs: list[tuple[str, str]], download, parent=None):
+        super().__init__(parent)
+        self.jobs = jobs            # [(listing_id, photo_url)]
+        self.download = download    # función (url, listing_id) -> ruta | None
+
+    def run(self) -> None:
+        from concurrent.futures import ThreadPoolExecutor, as_completed
+
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            futures = {pool.submit(self.download, url, lid): lid for lid, url in self.jobs}
+            for fut in as_completed(futures):
+                try:
+                    path = fut.result()
+                except Exception:
+                    path = None
+                self.got.emit(futures[fut], path or "")
+
+
 def responsive_form(form: QFormLayout) -> QFormLayout:
     """Etiquetas a la izquierda si cabe; si el formulario es estrecho, encima del campo."""
     form.setRowWrapPolicy(QFormLayout.DontWrapRows)
