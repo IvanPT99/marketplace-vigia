@@ -24,6 +24,7 @@ class _Cancelled(Exception):
 class CheckWorker(QThread):
     progress = Signal(str)
     watch_done = Signal(int)
+    current = Signal(int)  # id de la vigilancia en curso, -1 al acabar
 
     def __init__(self, db: Database, watch_ids: list[int], parent=None):
         super().__init__(parent)
@@ -51,6 +52,7 @@ class CheckWorker(QThread):
                     watch = self.db.get_watch(wid)
                     if not watch or not watch.keywords:
                         continue
+                    self.current.emit(wid)
                     self._log(f"Comprobando «{watch.name}»…")
                     try:
                         res = run_watch(self.db, browser, watch, self._sleep, self._log)
@@ -80,17 +82,21 @@ class CheckWorker(QThread):
             self._log("Comprobación cancelada.")
         except Exception as e:
             self._log(f"No se pudo abrir el navegador: {e}", "error")
+        finally:
+            self.current.emit(-1)
 
 
 class Scheduler(QObject):
     progress = Signal(str)
     watch_updated = Signal(int)
     running_changed = Signal(bool)
+    current_changed = Signal(int)
 
     def __init__(self, db: Database, start_delay_ms: int = 60_000, parent=None):
         super().__init__(parent)
         self.db = db
         self.worker: CheckWorker | None = None
+        self.current_id: int | None = None
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.tick)
         self.timer.start(TICK_MS)
@@ -123,9 +129,14 @@ class Scheduler(QObject):
         self.worker = CheckWorker(self.db, ids)
         self.worker.progress.connect(self.progress)
         self.worker.watch_done.connect(self.watch_updated)
+        self.worker.current.connect(self._set_current)
         self.worker.finished.connect(lambda: self.running_changed.emit(False))
         self.running_changed.emit(True)
         self.worker.start()
+
+    def _set_current(self, wid: int) -> None:
+        self.current_id = None if wid < 0 else wid
+        self.current_changed.emit(wid)
 
     def shutdown(self, timeout_ms: int = 8000) -> bool:
         """Para la comprobación en curso. Devuelve False si no terminó a tiempo."""

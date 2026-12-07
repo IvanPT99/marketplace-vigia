@@ -33,11 +33,12 @@ def run_watch(
 ) -> RunResult:
     result = RunResult(watch_id=watch.id, baseline=watch.last_check is None)
     found = {}
+    total = len(watch.keywords)
     for i, kw in enumerate(watch.keywords):
         if i:
             sleep(random.uniform(*KEYWORD_DELAY))
         items = browser.search(watch.location, kw, watch.min_price, watch.max_price, watch.radius_km)
-        log(f"[{watch.name}] «{kw}»: {len(items)} anuncios")
+        log(f"[{watch.name}] palabra {i + 1}/{total} «{kw}»: {len(items)} anuncios")
         for it in items:
             found.setdefault(it.id, it)
     result.found = len(found)

@@ -21,6 +21,18 @@ LISTING_COLS = ["", "Título", "Precio", "Ciudad", "Publicado", "Encontrado", "E
 STATUS_TEXT = {"new": "Nuevo", "filtered": "Descartado", "baseline": "Ya existía"}
 
 
+def _fit_columns(table: QTableWidget, stretch: int, fixed: int | None = None, extra: int = 24) -> None:
+    """Ajusta columnas al contenido con margen de sobra: el estilo de Windows 11 añade relleno
+    que Qt no cuenta al medir, y sin este margen el texto sale cortado («Casas …»)."""
+    header = table.horizontalHeader()
+    for c in range(table.columnCount()):
+        if c in (stretch, fixed):
+            continue
+        header.setSectionResizeMode(c, QHeaderView.Interactive)
+        table.resizeColumnToContents(c)
+        table.setColumnWidth(c, table.columnWidth(c) + extra)
+
+
 def _item(text: str, data=None) -> QTableWidgetItem:
     it = QTableWidgetItem(text)
     it.setFlags(it.flags() & ~Qt.ItemIsEditable)
@@ -62,9 +74,7 @@ class MainWindow(QMainWindow):
         self.watches.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.watches.setSelectionMode(QAbstractItemView.SingleSelection)
         self.watches.verticalHeader().hide()
-        hh = self.watches.horizontalHeader()
-        hh.setSectionResizeMode(QHeaderView.ResizeToContents)
-        hh.setSectionResizeMode(2, QHeaderView.Stretch)
+        self.watches.horizontalHeader().setSectionResizeMode(2, QHeaderView.Stretch)
         self.watches.itemSelectionChanged.connect(self._on_watch_selected)
         self.watches.doubleClicked.connect(lambda _: self.edit_watch())
 
@@ -76,7 +86,6 @@ class MainWindow(QMainWindow):
         self.listings.verticalHeader().setDefaultSectionSize(70)
         self.listings.setIconSize(QSize(64, 64))
         lh = self.listings.horizontalHeader()
-        lh.setSectionResizeMode(QHeaderView.ResizeToContents)
         lh.setSectionResizeMode(1, QHeaderView.Stretch)
         lh.setSectionResizeMode(0, QHeaderView.Fixed)
         self.listings.setColumnWidth(0, 74)
@@ -89,10 +98,18 @@ class MainWindow(QMainWindow):
         top.addWidget(hint)
         top.addStretch(1)
         top.addWidget(self.show_all)
+        self.info = QLabel("")
+        self.info.setWordWrap(True)
+        self.info.setStyleSheet(
+            "QLabel { background: rgba(24,119,242,0.15); border: 1px solid rgba(24,119,242,0.5);"
+            " border-radius: 6px; padding: 8px; }"
+        )
+        self.info.hide()
         listings_box = QWidget()
         lv = QVBoxLayout(listings_box)
         lv.setContentsMargins(0, 0, 0, 0)
         lv.addLayout(top)
+        lv.addWidget(self.info)
         lv.addWidget(self.listings)
 
         self.log_view = QPlainTextEdit()
@@ -119,6 +136,7 @@ class MainWindow(QMainWindow):
         scheduler.progress.connect(self._on_progress)
         scheduler.watch_updated.connect(lambda _: self.refresh())
         scheduler.running_changed.connect(lambda _: self.refresh())
+        scheduler.current_changed.connect(lambda _: self.refresh())
 
         self.clock = QTimer(self)
         self.clock.timeout.connect(self.refresh)
@@ -158,11 +176,16 @@ class MainWindow(QMainWindow):
             self.watches.setItem(r, 2, _item(" · ".join(w.keywords)))
             self.watches.setItem(r, 3, _item(fmt_hours(w.interval_hours)))
             self.watches.setItem(r, 4, _item(f"{fmt_when(w.last_check)} ({fmt_ago(w.last_check)})" if w.last_check else "Nunca"))
-            self.watches.setItem(r, 5, _item(fmt_until(w.next_check_at) if w.enabled else "Pausada"))
+            if w.id == self.scheduler.current_id:
+                nxt = "comprobando ahora…"
+            else:
+                nxt = fmt_until(w.next_check_at) if w.enabled else "Pausada"
+            self.watches.setItem(r, 5, _item(nxt))
             self.watches.setItem(r, 6, _item(str(n) if n else ""))
             if w.id == sel:
                 self.watches.selectRow(r)
         self.watches.blockSignals(False)
+        _fit_columns(self.watches, stretch=2)
         if sel is None and ws:
             self.watches.selectRow(0)
         self._update_actions()
@@ -191,6 +214,30 @@ class MainWindow(QMainWindow):
                 if it.status != "new":
                     cell.setForeground(Qt.gray)
                 self.listings.setItem(r, c, cell)
+        _fit_columns(self.listings, stretch=1, fixed=0)
+        self._update_info(wid, has_items=bool(items))
+
+    def _update_info(self, wid: int | None, has_items: bool) -> None:
+        w = self.db.get_watch(wid) if wid else None
+        msg = ""
+        if w:
+            running = self.scheduler.current_id == w.id
+            if w.last_check is None:
+                msg = (
+                    ("🔎 Haciendo la primera comprobación… " if running else "Aún no se ha hecho la primera comprobación. ")
+                    + "La primera vez solo guarda lo que ya hay publicado, sin avisar. Tarda unos minutos porque "
+                    "busca cada palabra con pausas. Al terminar, esos anuncios aparecen como «Ya existía» si marcas "
+                    "«Mostrar también…». Desde la siguiente comprobación, aquí verás los nuevos."
+                )
+            elif running:
+                msg = "🔎 Comprobando ahora… los anuncios nuevos aparecerán aquí al terminar."
+            elif not has_items:
+                msg = (
+                    f"Todavía no ha salido nada nuevo. Próxima comprobación {fmt_until(w.next_check_at)}. "
+                    "Marca «Mostrar también…» para ver lo que ya había publicado."
+                )
+        self.info.setText(msg)
+        self.info.setVisible(bool(msg))
 
     def _update_actions(self) -> None:
         wid = self.selected_watch_id()
