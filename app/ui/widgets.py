@@ -108,6 +108,7 @@ class FlowLayout(QLayout):
         while self._items:
             w = self._items.pop().widget()
             if w:
+                w.hide()  # que no se vea hasta que Qt lo borre de verdad
                 w.deleteLater()
 
     def _do(self, rect: QRect, test: bool) -> int:

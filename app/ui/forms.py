@@ -210,6 +210,7 @@ class WatchForm(QWidget):
         prices.addWidget(QLabel("a"))
         prices.addWidget(self.max_price, 1)
         notify = QHBoxLayout()
+        notify.setSpacing(20)
         notify.addWidget(self.n_windows)
         notify.addWidget(self.n_telegram)
         notify.addStretch(1)
