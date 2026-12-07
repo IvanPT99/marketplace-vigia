@@ -369,24 +369,12 @@ class MainWindow(QMainWindow):
         for it in items:
             row = QStandardItem()
             row.setData(it, LISTING_ROLE)
-            row.setToolTip(self._tooltip(it))
             row.setEditable(False)
             self.model.appendRow(row)
         self.grid.relayout()
         QTimer.singleShot(0, lambda: self.grid.verticalScrollBar().setValue(scroll))
         self._refresh_content_page()
         self._fetch_missing_thumbs(items)
-
-    @staticmethod
-    def _tooltip(it: StoredListing) -> str:
-        desc = (it.description or "").strip()
-        lines = [it.title]
-        if desc:
-            lines.append(desc[:500] + ("…" if len(desc) > 500 else ""))
-        if it.reason:
-            lines.append(f"Descartado: {it.reason}")
-        lines.append("Doble clic para abrirlo")
-        return "\n\n".join(lines)
 
     def _refresh_content_page(self) -> None:
         if self.seg_log.isChecked():
