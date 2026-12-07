@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (
 
 from .. import autostart
 from ..db import Database
-from .common import app_icon
+from .common import app_icon, responsive_form
 from .forms import LocationField, TelegramForm, WatchForm
 
 
@@ -43,11 +43,13 @@ class LocationPage(QWizardPage):
         self.radius.setRange(1, 500)
         self.radius.setValue(60)
         self.radius.setSuffix(" km")
-        f = QFormLayout(self)
+        f = responsive_form(QFormLayout(self))
         f.addRow("Ubicación:", self.location)
         f.addRow("Radio:", self.radius)
-        f.addRow("", _label("<span style='color:gray'>Si tu pueblo no funciona, abre Marketplace en el navegador, "
-                            "elige tu ubicación y pega aquí la URL.</span>"))
+        hint = _label("Si tu pueblo no funciona, abre Marketplace en el navegador, elige tu ubicación y pega "
+                      "aquí la URL.")
+        hint.setProperty("role", "muted")
+        f.addRow("", hint)
 
     def validatePage(self) -> bool:
         if not self.location.value():
@@ -88,7 +90,7 @@ class FrequencyPage(QWizardPage):
         self.interval.setSuffix(" h")
         self.autostart = QCheckBox("Abrir la app al iniciar Windows (recomendado)")
         self.autostart.setChecked(True)
-        f = QFormLayout(self)
+        f = responsive_form(QFormLayout(self))
         f.addRow(_label(
             "Valor por defecto para cada vigilancia; luego puedes cambiarlo en cada una. "
             "Entre 2 y 4 horas es un buen equilibrio. Lo mínimo es 1 hora.<br><br>"
@@ -134,7 +136,8 @@ class SetupWizard(QWizard):
         self.setWindowTitle("Marketplace Vigía — Primera configuración")
         self.setWindowIcon(app_icon())
         self.setWizardStyle(QWizard.ModernStyle)
-        self.resize(680, 720)
+        self.setMinimumSize(440, 480)
+        self.resize(700, 740)
         self.setButtonText(QWizard.NextButton, "Siguiente >")
         self.setButtonText(QWizard.BackButton, "< Atrás")
         self.setButtonText(QWizard.FinishButton, "Terminar")

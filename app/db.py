@@ -50,6 +50,19 @@ CREATE TABLE IF NOT EXISTS listings (
     seen         INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (watch_id, listing_id)
 );
+CREATE TABLE IF NOT EXISTS favorites (
+    listing_id   TEXT PRIMARY KEY,
+    title        TEXT,
+    price        TEXT,
+    price_amount REAL,
+    city         TEXT,
+    photo_url    TEXT,
+    thumb_path   TEXT,
+    description  TEXT,
+    posted_at    REAL,
+    watch_name   TEXT,
+    added_at     REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS log (
     id    INTEGER PRIMARY KEY AUTOINCREMENT,
     ts    REAL NOT NULL,
@@ -101,6 +114,8 @@ class StoredListing:
     status: str
     reason: str | None
     seen: bool
+    favorite: bool = False
+    origin: str | None = None   # nombre de la vigilancia (en favoritos)
 
     @property
     def url(self) -> str:
@@ -242,13 +257,45 @@ class Database:
         )
 
     def listings_for(self, watch_id: int, show_all: bool = False, limit: int = 300) -> list[StoredListing]:
-        where = "" if show_all else "AND status='new'"
+        where = "" if show_all else "AND l.status='new'"
         rows = self._query(
-            f"SELECT * FROM listings WHERE watch_id=? {where} "
-            "ORDER BY found_at DESC, COALESCE(posted_at, 0) DESC LIMIT ?",
+            f"SELECT l.*, (f.listing_id IS NOT NULL) AS favorite FROM listings l "
+            f"LEFT JOIN favorites f ON f.listing_id = l.listing_id WHERE l.watch_id=? {where} "
+            "ORDER BY l.found_at DESC, COALESCE(l.posted_at, 0) DESC LIMIT ?",
             (watch_id, limit),
         )
-        return [StoredListing(**{**dict(r), "seen": bool(r["seen"])}) for r in rows]
+        return [StoredListing(**{**dict(r), "seen": bool(r["seen"]), "favorite": bool(r["favorite"])}) for r in rows]
+
+    # ---------- favoritos (copia aparte: sobreviven aunque se borre la vigilancia) ----------
+    def add_favorite(self, it: StoredListing, watch_name: str | None) -> None:
+        self._exec(
+            "INSERT OR REPLACE INTO favorites(listing_id, title, price, price_amount, city, photo_url, thumb_path, "
+            "description, posted_at, watch_name, added_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            (it.listing_id, it.title, it.price, it.price_amount, it.city, it.photo_url, it.thumb_path,
+             it.description, it.posted_at, watch_name, time.time()),
+        )
+
+    def set_favorite_thumb(self, listing_id: str, path: str) -> None:
+        self._exec("UPDATE favorites SET thumb_path=? WHERE listing_id=?", (path, listing_id))
+
+    def remove_favorite(self, listing_id: str) -> None:
+        self._exec("DELETE FROM favorites WHERE listing_id=?", (listing_id,))
+
+    def favorites_count(self) -> int:
+        return self._query("SELECT COUNT(*) AS n FROM favorites")[0]["n"]
+
+    def list_favorites(self) -> list[StoredListing]:
+        rows = self._query("SELECT * FROM favorites ORDER BY added_at DESC")
+        return [
+            StoredListing(
+                watch_id=0, listing_id=r["listing_id"], title=r["title"], price=r["price"],
+                price_amount=r["price_amount"], city=r["city"], photo_url=r["photo_url"],
+                thumb_path=r["thumb_path"], description=r["description"], posted_at=r["posted_at"],
+                found_at=r["added_at"], status="new", reason=None, seen=True, favorite=True,
+                origin=r["watch_name"],
+            )
+            for r in rows
+        ]
 
     def unseen_counts(self) -> dict[int, int]:
         rows = self._query(

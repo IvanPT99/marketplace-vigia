@@ -160,6 +160,35 @@ def test_first_run_is_baseline_then_only_new_items_notify(db, monkeypatch):
     assert db.unseen_counts() == {}
 
 
+def test_progress_reports_keywords_and_reaches_the_end(db):
+    wid = db.save_watch(Watch(name="M", keywords=["a", "b"], location="madrid"))
+    db.mark_checked(wid)
+    steps = []
+    br = FakeBrowser({"a": [L("1", "uno")], "b": [L("2", "dos")]})
+    checker.run_watch(db, br, db.get_watch(wid), lambda s: None, lambda m: None, lambda t, f: steps.append((t, f)))
+    texts = [t for t, _ in steps]
+    assert texts[0] == "Buscando «a» (1 de 2)" and "Buscando «b» (2 de 2)" in texts
+    assert any(t.startswith("Leyendo anuncio nuevo") for t in texts)
+    fractions = [f for _, f in steps]
+    assert fractions == sorted(fractions) and fractions[-1] == 1.0
+
+
+def test_favorites_survive_deleting_the_watch(db):
+    wid = db.save_watch(Watch(name="Casas", keywords=["casa"], location="madrid"))
+    db.save_listing(wid, L("9", "Casa bonita"), "new")
+    item = db.listings_for(wid)[0]
+    assert not item.favorite
+    db.add_favorite(item, "Casas")
+    assert db.listings_for(wid)[0].favorite
+    db.delete_watch(wid)
+    favs = db.list_favorites()
+    assert [f.listing_id for f in favs] == ["9"] and favs[0].origin == "Casas" and favs[0].favorite
+    db.set_favorite_thumb("9", "x.jpg")
+    assert db.list_favorites()[0].thumb_path == "x.jpg"
+    db.remove_favorite("9")
+    assert db.favorites_count() == 0
+
+
 def test_detail_cap_limits_pages_opened(db, monkeypatch):
     monkeypatch.setattr(checker, "MAX_DETAILS_PER_RUN", 2)
     wid = db.save_watch(Watch(name="M", keywords=["moto"], location="madrid"))

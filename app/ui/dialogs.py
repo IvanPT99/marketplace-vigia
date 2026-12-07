@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (
 
 from .. import autostart, notifier
 from ..db import Database, Watch
+from .common import responsive_form
 from .forms import LocationField, TelegramForm, WatchForm
 
 
@@ -23,7 +24,8 @@ class WatchDialog(QDialog):
     def __init__(self, db: Database, watch: Watch | None = None, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Editar vigilancia" if watch else "Nueva vigilancia")
-        self.resize(620, 680)
+        self.setMinimumSize(380, 420)
+        self.resize(640, 740)
         self.db = db
         self.form = WatchForm(defaults(db), watch)
         scroll = QScrollArea()
@@ -50,7 +52,8 @@ class SettingsDialog(QDialog):
     def __init__(self, db: Database, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Ajustes")
-        self.resize(560, 520)
+        self.setMinimumSize(380, 420)
+        self.resize(580, 560)
         self.db = db
         d = defaults(db)
 
@@ -72,8 +75,11 @@ class SettingsDialog(QDialog):
         test_win.clicked.connect(
             lambda: notifier.windows_toast("Marketplace Vigía", "Así se verán los avisos de anuncios nuevos.")
         )
-        f = QFormLayout(general)
-        f.addRow(QLabel("Valores que se usan al crear una vigilancia nueva:"))
+        f = responsive_form(QFormLayout(general))
+        intro = QLabel("Valores que se usan al crear una vigilancia nueva.")
+        intro.setProperty("role", "muted")
+        intro.setWordWrap(True)
+        f.addRow(intro)
         f.addRow("Ubicación:", self.location)
         f.addRow("Radio:", self.radius)
         f.addRow("Comprobar cada:", self.interval)
@@ -82,9 +88,18 @@ class SettingsDialog(QDialog):
 
         self.telegram = TelegramForm(db.get_setting("telegram_token", ""), db.get_setting("telegram_chat_id", ""))
 
+        f.setContentsMargins(16, 16, 16, 16)
+        tel_page = QWidget()
+        tl = QVBoxLayout(tel_page)
+        tl.setContentsMargins(16, 16, 16, 16)
+        tl.addWidget(self.telegram)
+        tl.addStretch(1)
         tabs = QTabWidget()
-        tabs.addTab(general, "General")
-        tabs.addTab(self.telegram, "Telegram")
+        for page, name in ((general, "General"), (tel_page, "Telegram")):
+            scroll = QScrollArea()
+            scroll.setWidgetResizable(True)
+            scroll.setWidget(page)
+            tabs.addTab(scroll, name)
         buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
         buttons.accepted.connect(self._save)
         buttons.rejected.connect(self.reject)

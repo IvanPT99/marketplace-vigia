@@ -4,14 +4,14 @@ from __future__ import annotations
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox, QDoubleSpinBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QPushButton,
-    QSpinBox, QVBoxLayout, QWidget,
+    QSizePolicy, QSpinBox, QVBoxLayout, QWidget,
 )
 
 from .. import telegram
 from ..db import Watch
 from ..filters import split_words
 from ..scraper import Browser, normalize_location
-from .common import Task
+from .common import Task, responsive_form
 
 
 def _check_location(loc: str):
@@ -98,7 +98,7 @@ class TelegramForm(QWidget):
         help_lbl = QLabel(self.HELP)
         help_lbl.setWordWrap(True)
 
-        form = QFormLayout()
+        form = responsive_form(QFormLayout())
         form.addRow("Token del bot:", self.token)
         form.addRow("ID del chat:", self.chat)
         buttons = QHBoxLayout()
@@ -177,7 +177,8 @@ class WatchForm(QWidget):
         self.must = QPlainTextEdit("\n".join(w.must_include))
         self.must.setPlaceholderText("(Opcional) Solo avisa si aparece alguna de estas…")
         for box in (self.keywords, self.excludes, self.must):
-            box.setFixedHeight(84)
+            box.setMinimumHeight(70)
+            box.setMaximumHeight(110)
         self.min_price = _price_spin("Sin mínimo")
         self.max_price = _price_spin("Sin máximo")
         self.min_price.setValue(w.min_price or 0)
@@ -201,17 +202,19 @@ class WatchForm(QWidget):
         self.n_telegram.setChecked(w.notify_telegram)
 
         prices = QHBoxLayout()
-        prices.addWidget(QLabel("de"))
-        prices.addWidget(self.min_price)
+        prices.setSpacing(8)
+        for spin in (self.min_price, self.max_price):
+            spin.setMinimumWidth(120)
+            spin.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        prices.addWidget(self.min_price, 1)
         prices.addWidget(QLabel("a"))
-        prices.addWidget(self.max_price)
-        prices.addStretch(1)
+        prices.addWidget(self.max_price, 1)
         notify = QHBoxLayout()
         notify.addWidget(self.n_windows)
         notify.addWidget(self.n_telegram)
         notify.addStretch(1)
 
-        form = QFormLayout(self)
+        form = responsive_form(QFormLayout(self))
         form.setContentsMargins(0, 0, 0, 0)
         form.addRow("Nombre:", self.name)
         form.addRow("Palabras a buscar:", self.keywords)
@@ -224,7 +227,7 @@ class WatchForm(QWidget):
         form.addRow("Avisos:", notify)
         form.addRow("", self.enabled)
         hint = QLabel("Cada palabra es una búsqueda aparte (más palabras = más peticiones a Facebook).")
-        hint.setStyleSheet("color: gray")
+        hint.setProperty("role", "muted")
         hint.setWordWrap(True)
         form.addRow("", hint)
         self._base = watch

@@ -4,8 +4,9 @@ from __future__ import annotations
 import time
 from datetime import datetime
 
-from PySide6.QtCore import QThread, Signal
+from PySide6.QtCore import QEvent, QObject, QThread, Qt, Signal
 from PySide6.QtGui import QIcon
+from PySide6.QtWidgets import QFormLayout
 
 from .. import paths
 
@@ -23,6 +24,37 @@ class Task(QThread):
             self.done.emit(self.fn(), None)
         except Exception as e:  # se muestra al usuario
             self.done.emit(None, e)
+
+
+FORM_BREAKPOINT = 540
+
+
+class _FormWatcher(QObject):
+    """Cambia la disposición del formulario según el ancho del widget que lo contiene."""
+
+    def __init__(self, form: QFormLayout, host):
+        super().__init__(host)
+        self.form = form
+
+    def eventFilter(self, obj, event) -> bool:  # noqa: N802
+        if event.type() == QEvent.Resize:
+            policy = QFormLayout.WrapAllRows if obj.width() < FORM_BREAKPOINT else QFormLayout.DontWrapRows
+            if self.form.rowWrapPolicy() != policy:
+                self.form.setRowWrapPolicy(policy)
+        return False
+
+
+def responsive_form(form: QFormLayout) -> QFormLayout:
+    """Etiquetas a la izquierda si cabe; si el formulario es estrecho, encima del campo."""
+    form.setRowWrapPolicy(QFormLayout.DontWrapRows)
+    form.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
+    form.setLabelAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+    form.setHorizontalSpacing(14)
+    form.setVerticalSpacing(10)
+    host = form.parentWidget()
+    if host is not None:
+        host.installEventFilter(_FormWatcher(form, host))
+    return form
 
 
 def app_icon() -> QIcon:

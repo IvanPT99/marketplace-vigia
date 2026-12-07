@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+import zlib
 
 from PySide6.QtCore import QCoreApplication, QLibraryInfo, QLocale, QTranslator
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
@@ -12,11 +13,15 @@ from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 from . import paths
 from .db import Database
 from .scheduler import Scheduler
+from .ui import theme
 from .ui.common import app_icon
 from .ui.main_window import MainWindow
 from .ui.wizard import SetupWizard
 
-SERVER_NAME = f"{paths.APP_NAME}-{os.environ.get('USERNAME', 'user')}"
+# Una sola copia por usuario y carpeta de datos (MV_DATA_DIR permite una copia de pruebas aparte).
+SERVER_NAME = f"{paths.APP_NAME}-{os.environ.get('USERNAME', 'user')}" + (
+    f"-{zlib.crc32(os.environ['MV_DATA_DIR'].encode()):x}" if os.environ.get("MV_DATA_DIR") else ""
+)
 
 
 def _already_running() -> bool:
@@ -39,6 +44,7 @@ def main(argv=None) -> int:
     app = QApplication(sys.argv[:1])
     app.setQuitOnLastWindowClosed(False)
     app.setWindowIcon(app_icon())
+    theme.apply(app)
     translator = QTranslator(app)
     if translator.load(QLocale("es_ES"), "qtbase", "_", QLibraryInfo.path(QLibraryInfo.TranslationsPath)):
         app.installTranslator(translator)
