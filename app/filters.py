@@ -4,6 +4,8 @@ from __future__ import annotations
 import re
 import unicodedata
 
+MAX_KEYWORDS = 8  # búsquedas por vigilancia, para no hacer demasiadas peticiones
+
 
 def norm(text: str) -> str:
     text = unicodedata.normalize("NFKD", text or "").encode("ascii", "ignore").decode()

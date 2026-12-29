@@ -9,6 +9,7 @@ App de Windows 11 que vigila búsquedas de Facebook Marketplace y avisa (Windows
 - **Asistente de la primera vez** para configurar la ubicación, Telegram, la frecuencia y la primera vigilancia.
 - **Progreso en directo.** Muestra qué palabra está buscando, cuánto falta de cada pausa de seguridad y qué vigilancias esperan turno.
 - **Favoritos.** La estrella de cada ficha guarda el anuncio en una lista propia que no se pierde aunque borres la vigilancia.
+- **Compartir vigilancias.** Exporta una o todas a un archivo JSON e impórtalas en otro PC.
 - **Ventana adaptable.** Las fichas se reparten en tantas columnas como quepan. Por debajo de 860 px la barra lateral pasa a un desplegable, y la app recuerda el tamaño y la posición de la ventana.
 
 ## Instalar
@@ -36,6 +37,7 @@ La app se queda en la bandeja del sistema, junto al reloj. Cerrar la ventana no 
 - **Ubicación:** vale `madrid`, `barcelona`… Si tu pueblo no funciona, abre Marketplace en el navegador, elige la ubicación y pega la URL. El botón *Comprobar* lo verifica.
 - **Debe contener:** sirve para quitar ruido, porque la búsqueda de Facebook es aproximada (buscando "casa prefabricada" pueden salir parcelas).
 - **Doble clic** (o Intro) en una ficha la abre en el navegador. Con clic derecho puedes copiar el enlace o marcarla como favorita.
+- **Compartir:** menú *⋯ → Exportar…* (la vigilancia abierta) o *Exportar todas…*. Tu amigo pulsa *Importar vigilancias* en la barra lateral (o en el menú *⋯*) y elige si busca en su zona o en la del archivo. No se incluyen Telegram ni los anuncios guardados.
 - **Atajos:** `Ctrl+N` crea una vigilancia, `F5` busca ahora y `Ctrl+,` abre los ajustes.
 
 ## Telegram
@@ -62,6 +64,7 @@ Todo se guarda en `%APPDATA%\MarketplaceVigia` (base de datos SQLite, miniaturas
 | `app/checker.py` | Una comprobación: buscar, comparar con lo visto y filtrar |
 | `app/scheduler.py` | Cuándo toca cada vigilancia; trabajo en segundo plano |
 | `app/notifier.py`, `app/telegram.py` | Avisos |
+| `app/share.py` | Exportar e importar vigilancias (JSON) |
 | `app/db.py` | Memoria interna (SQLite) |
 | `app/ui/theme.py` | Colores, tipografías (Bahnschrift + Segoe UI Variable) y hoja de estilos |
 | `app/ui/widgets.py` | Fichas de anuncio, rejilla adaptable, lista lateral |

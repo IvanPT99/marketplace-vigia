@@ -7,17 +7,18 @@ Las fichas de anuncios se reparten en tantas columnas como quepan.
 from __future__ import annotations
 
 import time
+from pathlib import Path
 
 from PySide6.QtCore import QSettings, QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QAction, QDesktopServices, QGuiApplication, QKeySequence, QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import (
-    QButtonGroup, QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMainWindow,
-    QMenu, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QSizePolicy, QSplitter, QStackedWidget,
+    QButtonGroup, QCheckBox, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
+    QMainWindow, QMenu, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QSizePolicy, QSplitter, QStackedWidget,
     QToolButton, QVBoxLayout, QWidget,
 )
 
-from .. import notifier, paths
-from ..db import Database, StoredListing
+from .. import notifier, paths, share
+from ..db import Database, StoredListing, Watch
 from ..scheduler import Scheduler
 from . import theme
 from .common import Task, ThumbFetcher, app_icon, fmt_ago, fmt_hours, fmt_until, fmt_when
@@ -73,6 +74,8 @@ class MainWindow(QMainWindow):
         self.watch_list.currentRowChanged.connect(self._on_list_row)
         self.btn_new = _button("Nueva vigilancia", "primary")
         self.btn_new.clicked.connect(self.new_watch)
+        self.btn_import = _button("Importar vigilancias")
+        self.btn_import.clicked.connect(self.import_watches)
         self.btn_settings = _button("Ajustes", "flat")
         self.btn_settings.clicked.connect(self.open_settings)
         sv = QVBoxLayout(self.sidebar)
@@ -85,6 +88,7 @@ class MainWindow(QMainWindow):
         foot.setContentsMargins(12, 0, 12, 0)
         foot.setSpacing(4)
         foot.addWidget(self.btn_new)
+        foot.addWidget(self.btn_import)
         foot.addWidget(self.btn_settings)
         sv.addLayout(foot)
 
@@ -197,6 +201,9 @@ class MainWindow(QMainWindow):
         wv.addWidget(ws, 0, Qt.AlignHCenter)
         wv.addSpacing(8)
         wv.addWidget(wb, 0, Qt.AlignHCenter)
+        wi = _button("Importar desde un archivo", "flat")
+        wi.clicked.connect(self.import_watches)
+        wv.addWidget(wi, 0, Qt.AlignHCenter)
         wv.addStretch(2)
 
         self.pages = QStackedWidget()
@@ -597,9 +604,13 @@ class MainWindow(QMainWindow):
             self.menu.addAction("Buscar ahora", self.check_now).setEnabled(not self.scheduler.is_running())
             self.menu.addAction("Editar", self.edit_watch)
             self.menu.addAction("Pausar" if w.enabled else "Activar", self.toggle_watch)
+            self.menu.addAction("Exportar…", lambda: self.export_watches([w]))
             self.menu.addAction("Borrar…", self.delete_watch)
             self.menu.addSeparator()
         self.menu.addAction("Nueva vigilancia", self.new_watch)
+        self.menu.addAction("Importar vigilancias…", self.import_watches)
+        if self._watch_ids:
+            self.menu.addAction("Exportar todas…", lambda: self.export_watches(self.db.list_watches()))
         self.menu.addAction("Ajustes", self.open_settings)
 
     def new_watch(self) -> None:
@@ -619,6 +630,74 @@ class MainWindow(QMainWindow):
         if WatchDialog(self.db, self.db.get_watch(self._selected), parent=self).exec():
             self.refresh()
             self.load_listings()
+
+    def export_watches(self, watches: list[Watch]) -> None:
+        name = share.file_name(watches[0].name if len(watches) == 1 else "Mis vigilancias")
+        path, _ = QFileDialog.getSaveFileName(self, "Exportar", str(Path.home() / "Downloads" / name),
+                                              "Vigilancias (*.json)")
+        if not path:
+            return
+        try:
+            Path(path).write_text(share.dump_watches(watches), encoding="utf-8")
+        except OSError as e:
+            QMessageBox.warning(self, "Exportar", f"No se pudo guardar el archivo: {e}")
+            return
+        QMessageBox.information(
+            self, "Exportar",
+            f"Guardado en {path}\n\nIncluye la zona de búsqueda, pero no tu Telegram ni tus anuncios.",
+        )
+
+    def import_watches(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(self, "Importar vigilancias", str(Path.home() / "Downloads"),
+                                              "Vigilancias (*.json)")
+        if not path:
+            return
+        try:
+            watches = share.load_watches(Path(path).read_text(encoding="utf-8-sig"))
+        except UnicodeDecodeError:
+            QMessageBox.warning(self, "Importar vigilancias", "El archivo no es un JSON válido.")
+            return
+        except (OSError, share.ShareError) as e:
+            QMessageBox.warning(self, "Importar vigilancias", str(e))
+            return
+        own_zone = self._ask_import_zone(watches)
+        if own_zone is None:
+            return
+        taken = {w.name for w in self.db.list_watches()}
+        for w in watches:
+            if own_zone:
+                w.location = self.db.get_setting("location", "")
+                w.radius_km = int(self.db.get_setting("radius_km", "60"))
+            w.name = share.unique_name(w.name, taken)
+            taken.add(w.name)
+            self.db.save_watch(w)
+        self.refresh()
+        self._select(watches[0].id)
+
+    def _ask_import_zone(self, watches: list[Watch]) -> bool | None:
+        """True = usar mi zona, False = la del archivo, None = cancelar."""
+        box = QMessageBox(QMessageBox.Question, "Importar vigilancias",
+                          "Se van a añadir: " + ", ".join(f"«{w.name}»" for w in watches) + ".", parent=self)
+        box.setTextFormat(Qt.PlainText)
+        info = "La primera comprobación solo guarda lo que ya hay publicado, sin avisar."
+        mine = self.db.get_setting("location", "")
+        own = None
+        if mine and any(w.location != mine for w in watches):
+            zones = ", ".join(dict.fromkeys(w.location for w in watches))
+            info = f"El archivo busca en {zones} y tu zona es {mine}. ¿Dónde quieres buscar?\n\n{info}"
+            own = box.addButton("Usar mi zona", QMessageBox.AcceptRole)
+            keep = box.addButton("Usar la del archivo", QMessageBox.AcceptRole)
+        else:
+            keep = box.addButton("Importar", QMessageBox.AcceptRole)
+        box.setInformativeText(info)
+        cancel = box.addButton("Cancelar", QMessageBox.RejectRole)
+        box.setDefaultButton(own or keep)
+        box.setEscapeButton(cancel)
+        box.exec()
+        clicked = box.clickedButton()
+        if clicked is keep:
+            return False
+        return True if own is not None and clicked is own else None
 
     def delete_watch(self) -> None:
         w = self.db.get_watch(self._selected) if self._selected not in (None, FAV_ID) else None

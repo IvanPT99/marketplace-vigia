@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (
 
 from .. import telegram
 from ..db import Watch
-from ..filters import split_words
+from ..filters import MAX_KEYWORDS, split_words
 from ..scraper import Browser, normalize_location
 from .common import Task, responsive_form
 
@@ -241,8 +241,8 @@ class WatchForm(QWidget):
             return "Ponle un nombre a la vigilancia."
         if not split_words(self.keywords.toPlainText()):
             return "Añade al menos una palabra a buscar."
-        if len(split_words(self.keywords.toPlainText())) > 8:
-            return "Máximo 8 palabras por vigilancia, para no hacer demasiadas peticiones."
+        if len(split_words(self.keywords.toPlainText())) > MAX_KEYWORDS:
+            return f"Máximo {MAX_KEYWORDS} palabras por vigilancia, para no hacer demasiadas peticiones."
         if not self.location.value():
             return "Indica la ubicación."
         if self.max_price.value() and self.min_price.value() > self.max_price.value():
