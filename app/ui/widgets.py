@@ -6,8 +6,11 @@ import math
 
 from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFontMetrics, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QLabel, QLayout, QListView, QSizePolicy, QStyle, QStyledItemDelegate
 
+from .. import paths
+from ..reference import compare, difference
 from . import theme
 from .common import fmt_ago
 
@@ -144,6 +147,7 @@ class ListingDelegate(QStyledItemDelegate):
         super().__init__(parent)
         self.cell = QSize(MIN_CARD, card_height(MIN_CARD))
         self._thumbs: dict[tuple, QPixmap] = {}
+        self._google = QSvgRenderer(str(paths.GOOGLE_SVG), self)
 
     def sizeHint(self, option, index) -> QSize:  # noqa: N802
         return self.cell
@@ -152,6 +156,12 @@ class ListingDelegate(QStyledItemDelegate):
     def star_rect(cell: QRect) -> QRect:
         r = cell.adjusted(PAD, PAD, -PAD, -PAD)
         return QRect(r.right() - 40, r.y() + 8, 32, 32)
+
+    @staticmethod
+    def google_rect(cell: QRect) -> QRect:
+        """Botón de Google: abajo a la derecha de la foto."""
+        r = cell.adjusted(PAD, PAD, -PAD, -PAD)
+        return QRect(r.right() - 40, r.y() + image_height(r.width()) - 40, 32, 32)
 
     def _thumb(self, path: str | None, size: QSize) -> QPixmap | None:
         if not path:
@@ -218,6 +228,12 @@ class ListingDelegate(QStyledItemDelegate):
                 p.setPen(QPen(QColor(theme.TEXT), 1.4))
                 p.setBrush(Qt.NoBrush)
                 p.drawPath(sp)
+        google = QRectF(self.google_rect(opt.rect))
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor("#ffffff"))
+        p.drawEllipse(google)
+        self._google.render(p, google.adjusted(7, 7, -7, -7))
+        p.setBrush(Qt.NoBrush)
         if fresh:
             p.setFont(theme.body_font(8.5, theme.QFont.DemiBold))
             label = "Nuevo"
@@ -235,8 +251,16 @@ class ListingDelegate(QStyledItemDelegate):
         p.setFont(theme.display_font(15))
         p.setPen(QColor(theme.BEAM if fresh else (theme.MUTED if dim else theme.TEXT)))
         fm = QFontMetrics(p.font())
-        p.drawText(QRect(x, y, w, fm.height()), Qt.AlignLeft | Qt.AlignVCenter,
-                   fm.elidedText(it.price or "Sin precio", Qt.ElideRight, w))
+        price = fm.elidedText(it.price or "Sin precio", Qt.ElideRight, w)
+        p.drawText(QRect(x, y, w, fm.height()), Qt.AlignLeft | Qt.AlignVCenter, price)
+        # A la derecha del precio, lo que cuesta nuevo; si no cabe entero, solo el porcentaje.
+        p.setFont(theme.body_font(9))
+        p.setPen(QColor(theme.MUTED))
+        small, room = QFontMetrics(p.font()), w - fm.horizontalAdvance(price) - 8
+        for text in (compare(it.price_amount, it.new_price), difference(it.price_amount, it.new_price)):
+            if text and small.horizontalAdvance(text) <= room:
+                p.drawText(QRect(x, y, w, fm.height()), Qt.AlignRight | Qt.AlignVCenter, text)
+                break
         y += fm.height() + 2
 
         p.setFont(theme.body_font(10))
@@ -283,15 +307,32 @@ def star_path(center, outer: float, inner: float) -> QPainterPath:
 class ListingGrid(QListView):
     """Rejilla de fichas: cuántas columnas caben se recalcula al cambiar el ancho."""
 
-    star_clicked = Signal(object)  # QModelIndex
+    star_clicked = Signal(object)    # QModelIndex
+    google_clicked = Signal(object)  # QModelIndex
 
     def mousePressEvent(self, e) -> None:  # noqa: N802
-        idx = self.indexAt(e.position().toPoint())
-        if idx.isValid() and e.button() == Qt.LeftButton and \
-                self.card_delegate.star_rect(self.visualRect(idx)).contains(e.position().toPoint()):
-            self.star_clicked.emit(idx)
+        idx, button = self._button_at(e)
+        if button:
+            button.emit(idx)
             return
         super().mousePressEvent(e)
+
+    def mouseDoubleClickEvent(self, e) -> None:  # noqa: N802
+        # Un doble clic en la estrella o en Google no debe abrir además el anuncio.
+        if not self._button_at(e)[1]:
+            super().mouseDoubleClickEvent(e)
+
+    def _button_at(self, e):
+        """(índice, señal del botón que hay bajo el ratón, o None)."""
+        pos = e.position().toPoint()
+        idx = self.indexAt(pos)
+        if idx.isValid() and e.button() == Qt.LeftButton:
+            cell = self.visualRect(idx)
+            if self.card_delegate.star_rect(cell).contains(pos):
+                return idx, self.star_clicked
+            if self.card_delegate.google_rect(cell).contains(pos):
+                return idx, self.google_clicked
+        return idx, None
 
     def __init__(self, parent=None):
         super().__init__(parent)

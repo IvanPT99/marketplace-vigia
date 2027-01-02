@@ -183,6 +183,8 @@ class WatchForm(QWidget):
         self.max_price = _price_spin("Sin máximo")
         self.min_price.setValue(w.min_price or 0)
         self.max_price.setValue(w.max_price or 0)
+        self.new_price = _price_spin("Sin referencia")
+        self.new_price.setValue(w.new_price or 0)
         self.location = LocationField(w.location)
         self.radius = QSpinBox()
         self.radius.setRange(1, 500)
@@ -222,6 +224,7 @@ class WatchForm(QWidget):
         form.addRow("Excluir si contiene:", self.excludes)
         form.addRow("Debe contener:", self.must)
         form.addRow("Precio:", prices)
+        form.addRow("Cuesta nuevo:", self.new_price)
         form.addRow("Ubicación:", self.location)
         form.addRow("Radio:", self.radius)
         form.addRow("Comprobar cada:", self.interval)
@@ -257,6 +260,7 @@ class WatchForm(QWidget):
         w.must_include = split_words(self.must.toPlainText())
         w.min_price = self.min_price.value() or None
         w.max_price = self.max_price.value() or None
+        w.new_price = self.new_price.value() or None
         w.location = self.location.value()
         w.radius_km = self.radius.value()
         w.interval_hours = self.interval.value()

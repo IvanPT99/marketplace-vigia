@@ -13,7 +13,7 @@ from .filters import MAX_KEYWORDS
 FORMAT = "marketplace-vigia"
 VERSION = 1
 MAX_PRICE = 10_000_000
-FIELDS = ("name", "keywords", "excludes", "must_include", "min_price", "max_price", "location", "radius_km",
+FIELDS = ("name", "keywords", "excludes", "must_include", "min_price", "max_price", "new_price", "location", "radius_km",
           "interval_hours", "notify_windows", "notify_telegram")
 
 
@@ -68,7 +68,8 @@ def _parse(item, pos: int) -> Watch:
         if isinstance(v, bool) or not isinstance(v, types) or not low <= v <= high:
             raise bad(f"{label} no es válido")
 
-    for f, label in (("min_price", "el precio mínimo"), ("max_price", "el precio máximo")):
+    for f, label in (("min_price", "el precio mínimo"), ("max_price", "el precio máximo"),
+                     ("new_price", "el precio nuevo")):
         if d[f] is not None:
             number(f, int, 0, MAX_PRICE, label)
             d[f] = d[f] or None

@@ -5,12 +5,13 @@ import requests
 
 from . import paths, telegram
 from .db import Database, Watch
+from .reference import compare
 
 MAX_TELEGRAM_PHOTOS = 8
 
 
-def _price_line(it) -> str:
-    bits = [b for b in (it.price, it.city) if b]
+def _price_line(it, new_price: int | None = None) -> str:
+    bits = [b for b in (it.price, it.city, compare(it.price_amount, new_price)) if b]
     return " · ".join(bits)
 
 
@@ -39,7 +40,7 @@ def notify_matches(db: Database, watch: Watch, matches: list, log) -> None:
     n = len(matches)
     if watch.notify_windows:
         try:
-            lines = [f"{it.title} — {_price_line(it)}" for it in matches[:3]]
+            lines = [f"{it.title} — {_price_line(it, watch.new_price)}" for it in matches[:3]]
             if n > 3:
                 lines.append(f"y {n - 3} más…")
             windows_toast(
@@ -57,7 +58,7 @@ def notify_matches(db: Database, watch: Watch, matches: list, log) -> None:
             for it in matches[:MAX_TELEGRAM_PHOTOS]:
                 caption = (
                     f"🔔 <b>{telegram.esc(watch.name)}</b>\n"
-                    f"<b>{telegram.esc(it.title)}</b>\n{telegram.esc(_price_line(it))}\n{it.url}"
+                    f"<b>{telegram.esc(it.title)}</b>\n{telegram.esc(_price_line(it, watch.new_price))}\n{it.url}"
                 )
                 try:
                     if it.photo_url:
@@ -68,7 +69,7 @@ def notify_matches(db: Database, watch: Watch, matches: list, log) -> None:
                     telegram.send_message(token, chat, caption)
             rest = matches[MAX_TELEGRAM_PHOTOS:]
             if rest:
-                lines = [f"• {telegram.esc(it.title)} — {telegram.esc(it.price)}\n{it.url}" for it in rest]
+                lines = [f"• {telegram.esc(it.title)} — {telegram.esc(_price_line(it, watch.new_price))}\n{it.url}" for it in rest]
                 telegram.send_message(token, chat, f"…y {len(rest)} más en <b>{telegram.esc(watch.name)}</b>:\n" + "\n".join(lines))
         except telegram.TelegramError as e:
             log(f"Telegram falló: {e}")

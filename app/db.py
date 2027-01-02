@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS watches (
     must_include    TEXT NOT NULL DEFAULT '[]',
     min_price       INTEGER,
     max_price       INTEGER,
+    new_price       INTEGER,
     location        TEXT NOT NULL DEFAULT '',
     radius_km       INTEGER NOT NULL DEFAULT 60,
     interval_hours  REAL NOT NULL DEFAULT 3,
@@ -81,6 +82,7 @@ class Watch:
     must_include: list[str] = field(default_factory=list)
     min_price: int | None = None
     max_price: int | None = None
+    new_price: int | None = None  # lo que cuesta nuevo, como referencia
     location: str = ""
     radius_km: int = 60
     interval_hours: float = 3.0
@@ -116,6 +118,7 @@ class StoredListing:
     seen: bool
     favorite: bool = False
     origin: str | None = None   # nombre de la vigilancia (en favoritos)
+    new_price: int | None = None  # el de su vigilancia
 
     @property
     def url(self) -> str:
@@ -145,6 +148,9 @@ class Database:
         self.path = str(path)
         with closing(self._connect()) as con:
             con.executescript(SCHEMA)
+            # Bases de datos creadas antes de existir el precio nuevo.
+            if "new_price" not in {r["name"] for r in con.execute("PRAGMA table_info(watches)")}:
+                con.execute("ALTER TABLE watches ADD COLUMN new_price INTEGER")
             con.execute("PRAGMA journal_mode=WAL")
             con.commit()
 
@@ -189,12 +195,13 @@ class Database:
             w.name, json.dumps(w.keywords, ensure_ascii=False), json.dumps(w.excludes, ensure_ascii=False),
             json.dumps(w.must_include, ensure_ascii=False), w.min_price, w.max_price, w.location,
             w.radius_km, w.interval_hours, int(w.enabled), int(w.notify_windows), int(w.notify_telegram),
+            w.new_price,
         )
         if w.id is None:
             cur = self._exec(
                 "INSERT INTO watches(name, keywords, excludes, must_include, min_price, max_price, location, "
-                "radius_km, interval_hours, enabled, notify_windows, notify_telegram, created_at) "
-                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "radius_km, interval_hours, enabled, notify_windows, notify_telegram, new_price, created_at) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 values + (time.time(),),
             )
             w.id = cur.lastrowid
@@ -206,7 +213,7 @@ class Database:
         self._exec(
             "UPDATE watches SET name=?, keywords=?, excludes=?, must_include=?, min_price=?, max_price=?, "
             "location=?, radius_km=?, interval_hours=?, enabled=?, notify_windows=?, notify_telegram=?, "
-            "next_check_at=? WHERE id=?",
+            "new_price=?, next_check_at=? WHERE id=?",
             values + (next_check, w.id),
         )
         return w.id
@@ -259,7 +266,8 @@ class Database:
     def listings_for(self, watch_id: int, show_all: bool = False, limit: int = 300) -> list[StoredListing]:
         where = "" if show_all else "AND l.status='new'"
         rows = self._query(
-            f"SELECT l.*, (f.listing_id IS NOT NULL) AS favorite FROM listings l "
+            f"SELECT l.*, (f.listing_id IS NOT NULL) AS favorite, w.new_price FROM listings l "
+            "JOIN watches w ON w.id = l.watch_id "
             f"LEFT JOIN favorites f ON f.listing_id = l.listing_id WHERE l.watch_id=? {where} "
             "ORDER BY l.found_at DESC, COALESCE(l.posted_at, 0) DESC LIMIT ?",
             (watch_id, limit),
@@ -290,14 +298,17 @@ class Database:
         return self._query("SELECT COUNT(*) AS n FROM favorites")[0]["n"]
 
     def list_favorites(self) -> list[StoredListing]:
-        rows = self._query("SELECT * FROM favorites ORDER BY added_at DESC")
+        rows = self._query(
+            "SELECT f.*, (SELECT w.new_price FROM watches w WHERE w.name = f.watch_name LIMIT 1) AS new_price "
+            "FROM favorites f ORDER BY added_at DESC"
+        )
         return [
             StoredListing(
                 watch_id=0, listing_id=r["listing_id"], title=r["title"], price=r["price"],
                 price_amount=r["price_amount"], city=r["city"], photo_url=r["photo_url"],
                 thumb_path=r["thumb_path"], description=r["description"], posted_at=r["posted_at"],
                 found_at=r["added_at"], status="new", reason=None, seen=True, favorite=True,
-                origin=r["watch_name"],
+                origin=r["watch_name"], new_price=r["new_price"],
             )
             for r in rows
         ]

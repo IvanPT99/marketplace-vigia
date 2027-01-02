@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 
 from PySide6.QtCore import QSettings, QSize, Qt, QTimer, QUrl
-from PySide6.QtGui import QAction, QDesktopServices, QGuiApplication, QKeySequence, QStandardItem, QStandardItemModel
+from PySide6.QtGui import QAction, QDesktopServices, QGuiApplication, QIcon, QKeySequence, QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import (
     QButtonGroup, QCheckBox, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
     QMainWindow, QMenu, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QSizePolicy, QSplitter, QStackedWidget,
@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 
 from .. import notifier, paths, share
 from ..db import Database, StoredListing, Watch
+from ..reference import google_url
 from ..scheduler import Scheduler
 from . import theme
 from .common import Task, ThumbFetcher, app_icon, fmt_ago, fmt_hours, fmt_until, fmt_when
@@ -160,6 +161,7 @@ class MainWindow(QMainWindow):
         self.grid.setModel(self.model)
         self.grid.activated.connect(self._open_index)
         self.grid.star_clicked.connect(self._toggle_favorite)
+        self.grid.google_clicked.connect(self._search_new_price)
         self.grid.setContextMenuPolicy(Qt.CustomContextMenu)
         self.grid.customContextMenuRequested.connect(self._grid_menu)
         self.empty = _label("", "muted", wrap=True)
@@ -530,6 +532,11 @@ class MainWindow(QMainWindow):
         if it:
             QDesktopServices.openUrl(QUrl(it.url))
 
+    def _search_new_price(self, index) -> None:
+        it = index.data(LISTING_ROLE)
+        if it:
+            QDesktopServices.openUrl(QUrl.fromEncoded(google_url(it.title).encode()))
+
     def _grid_menu(self, pos) -> None:
         idx = self.grid.indexAt(pos)
         it = idx.data(LISTING_ROLE) if idx.isValid() else None
@@ -537,6 +544,7 @@ class MainWindow(QMainWindow):
             return
         m = QMenu(self)
         m.addAction("Abrir en el navegador", lambda: QDesktopServices.openUrl(QUrl(it.url)))
+        m.addAction(QIcon(str(paths.GOOGLE_SVG)), "Ver precio nuevo en Google", lambda: self._search_new_price(idx))
         m.addAction("Copiar enlace", lambda: QGuiApplication.clipboard().setText(it.url))
         m.addAction("Quitar de favoritos" if it.favorite else "Añadir a favoritos", lambda: self._toggle_favorite(idx))
         m.exec(self.grid.viewport().mapToGlobal(pos))
